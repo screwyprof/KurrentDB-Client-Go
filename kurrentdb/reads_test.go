@@ -1,10 +1,10 @@
 package kurrentdb
 
 import (
-	"context"
 	"io"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 
@@ -32,19 +32,19 @@ func (f *fakeRead) Recv() (*api.ReadResp, error) {
 // A read passes over the replies that carry no event — a filtered read's
 // checkpoints, positions — rather than panic on them.
 func TestReadStreamPassesOverRepliesOfNoEvent(t *testing.T) {
-	_, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
 	event := &api.ReadResp{Content: &api.ReadResp_Event{Event: &api.ReadResp_ReadEvent{
 		Event: &api.ReadResp_ReadEvent_RecordedEvent{
-			Id:               &shared.UUID{Value: &shared.UUID_String_{String_: "6f5d4e8a-1b2c-4d3e-8f9a-0b1c2d3e4f5a"}},
+			Id:               &shared.UUID{Value: &shared.UUID_String_{String_: uuid.NewString()}},
 			StreamIdentifier: &shared.StreamIdentifier{StreamName: []byte("s-1")},
 			Metadata:         map[string]string{"type": "T", "content-type": "application/json", "created": "0"},
 		},
 	}}}
 
-	read := newReadStream(readStreamParams{cancel: cancel, inner: &fakeRead{replies: []*api.ReadResp{
-		{Content: &api.ReadResp_Checkpoint_{Checkpoint: &api.ReadResp_Checkpoint{CommitPosition: 1, PreparePosition: 1}}},
+	checkpoint := &api.ReadResp_Checkpoint{CommitPosition: 1, PreparePosition: 1}
+
+	read := newReadStream(readStreamParams{cancel: func() {}, inner: &fakeRead{replies: []*api.ReadResp{
+		{Content: &api.ReadResp_Checkpoint_{Checkpoint: checkpoint}},
 		event,
 		{Content: &api.ReadResp_LastAllStreamPosition{LastAllStreamPosition: &shared.AllStreamPosition{}}},
 	}}})

@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,7 +28,6 @@ type grpcClient struct {
 	channel           chan msg
 	done              chan struct{}  // closed by close: every send gives up on it, the state machine stops
 	reconnects        chan reconnect // one notice waiting at most: a second adds nothing (notify)
-	closeFlag         *int32
 	once              *sync.Once
 	logger            *logger
 	perRPCCredentials credentials.PerRPCCredentials
@@ -146,13 +144,17 @@ func (client *grpcClient) send(ctx context.Context, msg msg) bool {
 
 func (client *grpcClient) close() {
 	client.once.Do(func() {
-		atomic.StoreInt32(client.closeFlag, 1)
 		close(client.done)
 	})
 }
 
 func (client *grpcClient) isClosed() bool {
-	return atomic.LoadInt32(client.closeFlag) != 0
+	select {
+	case <-client.done:
+		return true
+	default:
+		return false
+	}
 }
 
 type getConnection struct {

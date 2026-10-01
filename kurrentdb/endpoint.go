@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"google.golang.org/grpc/credentials"
 )
@@ -93,12 +92,9 @@ func newGrpcClient(config Configuration) *grpcClient {
 	channel := make(chan msg)
 	done := make(chan struct{})
 	reconnects := make(chan reconnect, 1)
-	closeFlag := new(int32)
 	logger := logger{
 		callback: config.Logger,
 	}
-
-	atomic.StoreInt32(closeFlag, 0)
 
 	go connectionStateMachine(config, done, channel, reconnects, &logger)
 
@@ -106,7 +102,6 @@ func newGrpcClient(config Configuration) *grpcClient {
 		channel:           channel,
 		done:              done,
 		reconnects:        reconnects,
-		closeFlag:         closeFlag,
 		once:              new(sync.Once),
 		logger:            &logger,
 		perRPCCredentials: clientPerRPCCredentials(config),

@@ -24,7 +24,9 @@ func TestACallRequiringTheLeaderSendsIt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			conf := &Configuration{NodePreference: tc.preference}
 
-			_, ctx, cancel := configureGrpcCall(context.Background(), conf, &ReadStreamOptions{RequiresLeader: tc.requires}, nil, nil)
+			opts := &ReadStreamOptions{RequiresLeader: tc.requires}
+
+			_, ctx, cancel := configureGrpcCall(context.Background(), conf, opts, nil, nil)
 			defer cancel()
 
 			md, _ := metadata.FromOutgoingContext(ctx)
