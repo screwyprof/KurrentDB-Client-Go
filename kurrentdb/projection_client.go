@@ -467,7 +467,7 @@ func (client *ProjectionClient) listInternal(
 		Options: &options,
 	}, callOptions...)
 	if err != nil {
-		return nil, client.inner.grpcClient.handleError(handle, trailers, err)
+		return nil, client.inner.grpcClient.handleError(context, handle, trailers, err)
 	}
 
 	var projs []ProjectionStatus
@@ -477,7 +477,7 @@ func (client *ProjectionClient) listInternal(
 
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
-				err = client.inner.grpcClient.handleError(handle, trailers, err)
+				err = client.inner.grpcClient.handleError(context, handle, trailers, err)
 				return nil, err
 			}
 
