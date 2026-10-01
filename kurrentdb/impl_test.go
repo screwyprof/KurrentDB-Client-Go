@@ -1,6 +1,7 @@
 package kurrentdb
 
 import (
+	"context"
 	"errors"
 	"net"
 	"sync"
@@ -34,7 +35,7 @@ func TestAClientThatFoundNoNodeLooksAgain(t *testing.T) {
 	defer client.close()
 
 	for range 2 {
-		_, err := client.getConnectionHandle()
+		_, err := client.getConnectionHandle(context.Background())
 
 		var kdbErr *Error
 		require.True(t, errors.As(err, &kdbErr), "the client's error, not %v", err)
@@ -55,7 +56,7 @@ func TestCallsInFlightAsTheClientClosesAllEnd(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, _ = client.getConnectionHandle()
+			_, _ = client.getConnectionHandle(context.Background())
 		}()
 	}
 
@@ -70,4 +71,35 @@ func TestCallsInFlightAsTheClientClosesAllEnd(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("calls in flight hang after close")
 	}
+}
+
+// Getting a connection ends with its context, though the client looks for a
+// node a while longer — the caller and one waiting behind it alike.
+func TestGettingAConnectionEndsWithItsContext(t *testing.T) {
+	config := downConfig(t)
+	config.MaxDiscoverAttempts = 10 // a second of looking, at 100 ms a try
+
+	client := newGrpcClient(config)
+	defer client.close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	var wg sync.WaitGroup
+
+	for range 2 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			start := time.Now()
+			_, err := client.getConnectionHandle(ctx)
+
+			require.ErrorIs(t, err, context.DeadlineExceeded)
+			require.Less(t, time.Since(start), 500*time.Millisecond)
+		}()
+	}
+
+	wg.Wait()
 }

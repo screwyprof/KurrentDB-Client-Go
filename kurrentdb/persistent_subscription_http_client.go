@@ -112,7 +112,7 @@ func (client *Client) httpRestartSubsystem(ctx context.Context, options RestartP
 }
 
 func (client *Client) getBaseUrl() (string, error) {
-	handle, err := client.grpcClient.getConnectionHandle()
+	handle, err := client.grpcClient.getConnectionHandle(context.Background())
 	if err != nil {
 		return "", err
 	}

@@ -67,7 +67,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 					endpoint:    &endpoint,
 				}
 
-				if client.send(msg) {
+				if client.send(context.Background(), msg) {
 					client.logger.error("not leader exception, reconnecting to %v", endpoint)
 					return &Error{code: ErrorCodeNotLeader}
 				}
@@ -89,7 +89,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 
 	code := errToCode(err)
 	if code == ErrorUnavailable {
-		client.send(reconnect{
+		client.send(context.Background(), reconnect{
 			correlation: handle.Id(),
 		})
 	}
@@ -97,23 +97,35 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 	return &Error{code: code, err: err}
 }
 
-func (client *grpcClient) getConnectionHandle() (*connectionHandle, error) {
+func (client *grpcClient) getConnectionHandle(ctx context.Context) (*connectionHandle, error) {
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+
 	msg := newGetConnectionMsg()
-	if !client.send(msg) {
+	if !client.send(ctx, msg) {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+
 		return nil, &Error{
 			code: ErrorCodeConnectionClosed,
 			err:  fmt.Errorf("connection is closed"),
 		}
 	}
 
-	resp := <-msg.channel
-
-	return &resp, resp.err
+	select {
+	case resp := <-msg.channel:
+		return &resp, resp.err
+	case <-ctx.Done():
+		return nil, ctx.Err() // the answer, buffered, is left to the state machine
+	}
 }
 
-// send gives msg to the state machine, unless the client closes first: false
-// then. It never sends on a closed channel — none is closed but done.
-func (client *grpcClient) send(msg msg) bool {
+// send gives msg to the state machine, unless ctx ends or the client closes
+// first: false then. It never sends on a closed channel — none is closed but
+// done.
+func (client *grpcClient) send(ctx context.Context, msg msg) bool {
 	select {
 	case <-client.done:
 		return false
@@ -124,6 +136,8 @@ func (client *grpcClient) send(msg msg) bool {
 	case client.channel <- msg:
 		return true
 	case <-client.done:
+		return false
+	case <-ctx.Done():
 		return false
 	}
 }
@@ -147,7 +161,7 @@ func (msg getConnection) isMsg() {}
 
 func newGetConnectionMsg() getConnection {
 	return getConnection{
-		channel: make(chan connectionHandle),
+		channel: make(chan connectionHandle, 1), // the answer waits for a caller gone, never the state machine
 	}
 }
 
