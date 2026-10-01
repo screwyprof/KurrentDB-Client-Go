@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -99,8 +100,8 @@ func TestGettingAConnectionEndsWithItsContext(t *testing.T) {
 			start := time.Now()
 			_, err := client.getConnectionHandle(ctx)
 
-			require.ErrorIs(t, err, context.DeadlineExceeded)
-			require.Less(t, time.Since(start), 500*time.Millisecond)
+			assert.ErrorIs(t, err, context.DeadlineExceeded)
+			assert.Less(t, time.Since(start), 500*time.Millisecond)
 		}()
 	}
 
@@ -125,4 +126,25 @@ func TestAnErrorsReconnectNoticeNeverWaits(t *testing.T) {
 
 	require.Error(t, err)
 	require.Less(t, time.Since(start), 200*time.Millisecond)
+}
+
+// Asking the server's version ends with its context, as every call does,
+// though the client looks for a node a while longer.
+func TestAskingTheServerVersionEndsWithItsContext(t *testing.T) {
+	config := downConfig(t)
+	config.MaxDiscoverAttempts = 10 // a second of looking, at 100 ms a try
+
+	client, err := NewClient(&config)
+	require.NoError(t, err)
+
+	defer func() { _ = client.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	start := time.Now()
+	_, err = client.GetServerVersion(ctx)
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Less(t, time.Since(start), 500*time.Millisecond)
 }
