@@ -27,6 +27,7 @@ import (
 
 type grpcClient struct {
 	channel           chan msg
+	done              chan struct{} // closed by close: every send gives up on it, the state machine stops
 	closeFlag         *int32
 	once              *sync.Once
 	logger            *logger
@@ -66,8 +67,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 					endpoint:    &endpoint,
 				}
 
-				if !client.isClosed() {
-					client.channel <- msg
+				if client.send(msg) {
 					client.logger.error("not leader exception, reconnecting to %v", endpoint)
 					return &Error{code: ErrorCodeNotLeader}
 				}
@@ -88,35 +88,50 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 	client.logger.error("unexpected exception: %v", err)
 
 	code := errToCode(err)
-	if code == ErrorUnavailable && !client.isClosed() {
-		client.channel <- reconnect{
+	if code == ErrorUnavailable {
+		client.send(reconnect{
 			correlation: handle.Id(),
-		}
+		})
 	}
 
 	return &Error{code: code, err: err}
 }
 
 func (client *grpcClient) getConnectionHandle() (*connectionHandle, error) {
-	if client.isClosed() {
+	msg := newGetConnectionMsg()
+	if !client.send(msg) {
 		return nil, &Error{
 			code: ErrorCodeConnectionClosed,
 			err:  fmt.Errorf("connection is closed"),
 		}
 	}
 
-	msg := newGetConnectionMsg()
-	client.channel <- msg
-
 	resp := <-msg.channel
 
 	return &resp, resp.err
 }
 
+// send gives msg to the state machine, unless the client closes first: false
+// then. It never sends on a closed channel — none is closed but done.
+func (client *grpcClient) send(msg msg) bool {
+	select {
+	case <-client.done:
+		return false
+	default:
+	}
+
+	select {
+	case client.channel <- msg:
+		return true
+	case <-client.done:
+		return false
+	}
+}
+
 func (client *grpcClient) close() {
 	client.once.Do(func() {
 		atomic.StoreInt32(client.closeFlag, 1)
-		close(client.channel)
+		close(client.done)
 	})
 }
 
@@ -211,13 +226,15 @@ func newConnectionHandle(id uuid.UUID, serverInfo *serverInfo, connection *grpc.
 	}
 }
 
-func connectionStateMachine(config Configuration, closeFlag *int32, channel chan msg, logger *logger) {
+func connectionStateMachine(config Configuration, done <-chan struct{}, channel chan msg, logger *logger) {
 	state := newConnectionState(config)
 
 	for {
-		msg, ok := <-channel
+		var msg msg
 
-		if !ok {
+		select {
+		case msg = <-channel:
+		case <-done:
 			if state.connection != nil {
 				err := state.connection.Close()
 
@@ -237,12 +254,11 @@ func connectionStateMachine(config Configuration, closeFlag *int32, channel chan
 					conn, serverInfo, err := discoverNode(state.config, logger)
 
 					if err != nil {
-						atomic.StoreInt32(closeFlag, 1)
 						state.lastError = err
 						resp := newErroredConnectionHandle(err)
 						evt.channel <- resp
 						close(evt.channel)
-						return
+						continue // the next call looks again: the server may be up by then
 					}
 
 					state.correlation = uuid.New()

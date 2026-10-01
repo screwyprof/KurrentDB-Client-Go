@@ -17,7 +17,7 @@ func TestACallRequiringTheLeaderSendsIt(t *testing.T) {
 		requires   bool
 		want       []string
 	}{
-		"a leader-preferring client":           {NodePreferenceLeader, false, []string{"true"}},
+		"a leader-preferring client":            {NodePreferenceLeader, false, []string{"true"}},
 		"a call requiring it":                   {NodePreferenceFollower, true, []string{"true"}},
 		"a follower-preferring client, no call": {NodePreferenceFollower, false, nil},
 	} {

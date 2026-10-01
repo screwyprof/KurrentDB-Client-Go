@@ -91,6 +91,7 @@ func clientPerRPCCredentials(config Configuration) credentials.PerRPCCredentials
 
 func newGrpcClient(config Configuration) *grpcClient {
 	channel := make(chan msg)
+	done := make(chan struct{})
 	closeFlag := new(int32)
 	logger := logger{
 		callback: config.Logger,
@@ -98,10 +99,11 @@ func newGrpcClient(config Configuration) *grpcClient {
 
 	atomic.StoreInt32(closeFlag, 0)
 
-	go connectionStateMachine(config, closeFlag, channel, &logger)
+	go connectionStateMachine(config, done, channel, &logger)
 
 	return &grpcClient{
 		channel:           channel,
+		done:              done,
 		closeFlag:         closeFlag,
 		once:              new(sync.Once),
 		logger:            &logger,
