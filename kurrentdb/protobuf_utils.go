@@ -289,8 +289,8 @@ func toReadStreamRequest(streamID string, direction Direction, from StreamPositi
 	}
 }
 
-func toReadAllRequest(direction Direction, from AllPosition, count uint64, resolveLinks bool) *api.ReadReq {
-	return &api.ReadReq{
+func toReadAllRequest(opts *ReadAllOptions, count uint64) (*api.ReadReq, error) {
+	readReq := &api.ReadReq{
 		Options: &api.ReadReq_Options{
 			CountOption: &api.ReadReq_Options_Count{
 				Count: count,
@@ -298,14 +298,29 @@ func toReadAllRequest(direction Direction, from AllPosition, count uint64, resol
 			FilterOption: &api.ReadReq_Options_NoFilter{
 				NoFilter: nil,
 			},
-			ReadDirection: toReadDirectionFromDirection(direction),
-			ResolveLinks:  resolveLinks,
-			StreamOption:  toAllReadOptionsFromPosition(from),
+			ReadDirection: toReadDirectionFromDirection(opts.Direction),
+			ResolveLinks:  opts.ResolveLinkTos,
+			StreamOption:  toAllReadOptionsFromPosition(opts.From),
 			UuidOption: &api.ReadReq_Options_UUIDOption{
 				Content: &api.ReadReq_Options_UUIDOption_Structured{},
 			},
 		},
 	}
+
+	if opts.Filter != nil {
+		filter, err := toFilterOptions(&SubscriptionFilterOptions{
+			MaxSearchWindow:    opts.MaxSearchWindow,
+			CheckpointInterval: 1,
+			SubscriptionFilter: opts.Filter,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("failed to construct read request. Reason: %v", err)
+		}
+
+		readReq.Options.FilterOption = &api.ReadReq_Options_Filter{Filter: filter}
+	}
+
+	return readReq, nil
 }
 
 func toStreamSubscriptionRequest(streamID string, from StreamPosition, resolveLinks bool, filterOptions *SubscriptionFilterOptions) (*api.ReadReq, error) {

@@ -581,7 +581,10 @@ func (client *Client) ReadAll(
 		return nil, err
 	}
 	streamsClient := api.NewStreamsClient(handle.Connection())
-	readRequest := toReadAllRequest(opts.Direction, opts.From, count, opts.ResolveLinkTos)
+	readRequest, err := toReadAllRequest(&opts, count)
+	if err != nil {
+		return nil, err
+	}
 	return readInternal(context, client, &opts, handle, streamsClient, readRequest)
 }
 

@@ -56,6 +56,12 @@ type ReadAllOptions struct {
 	Deadline *time.Duration
 	// Requires the request to be performed by the leader of the cluster.
 	RequiresLeader bool
+	// Filter of the events read, as a subscription's: by stream prefix or regex
+	// — an index's name, say — or by event type. Nil reads every event.
+	Filter *SubscriptionFilter
+	// How many events the server reads past at most before a checkpoint, with a
+	// filter: 32 if not set.
+	MaxSearchWindow int
 }
 
 func (o *ReadAllOptions) kind() operationKind {
@@ -77,5 +83,9 @@ func (o *ReadAllOptions) requiresLeader() bool {
 func (o *ReadAllOptions) setDefaults() {
 	if o.From == nil {
 		o.From = Start{}
+	}
+
+	if o.Filter != nil && o.MaxSearchWindow == 0 {
+		o.MaxSearchWindow = 32
 	}
 }
