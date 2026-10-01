@@ -3,7 +3,6 @@ package kurrentdb
 import (
 	"encoding/binary"
 	"fmt"
-	"log"
 	"strconv"
 	"time"
 
@@ -425,7 +424,7 @@ func eventIDFromProto(recordedEvent *api.ReadResp_ReadEvent_RecordedEvent) uuid.
 func createdFromProto(recordedEvent *api.ReadResp_ReadEvent_RecordedEvent) time.Time {
 	timeSinceEpoch, err := strconv.ParseInt(recordedEvent.Metadata[systemMetadataKeysCreated], 10, 64)
 	if err != nil {
-		log.Fatalf("Failed to parse created date as int from %+v", recordedEvent.Metadata[systemMetadataKeysCreated])
+		return time.Time{} // none, as an id that doesn't parse is: never end the process
 	}
 	// The metadata contains the number of .NET "ticks" (100ns increments) since the UNIX epoch
 	return time.Unix(0, timeSinceEpoch*100).UTC()
@@ -556,8 +555,7 @@ func createdFromPersistentProto(recordedEvent *persistent.ReadResp_ReadEvent_Rec
 	timeSinceEpoch, err := strconv.ParseInt(
 		recordedEvent.Metadata[systemMetadataKeysCreated], 10, 64)
 	if err != nil {
-		log.Fatalf("Failed to parse created date as int from %+v",
-			recordedEvent.Metadata[systemMetadataKeysCreated])
+		return time.Time{} // none, as an id that doesn't parse is: never end the process
 	}
 	// The metadata contains the number of .NET "ticks" (100ns increments) since the UNIX epoch
 	return time.Unix(0, timeSinceEpoch*100).UTC()
