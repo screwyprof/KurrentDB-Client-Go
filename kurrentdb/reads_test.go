@@ -73,7 +73,7 @@ func TestReadAllRequestCarriesItsFilter(t *testing.T) {
 	filter := req.Options.GetFilter()
 	require.NotNil(t, filter, "a filter")
 	require.Equal(t, []string{"$idx-ce-account"}, filter.GetStreamIdentifier().GetPrefix())
-	require.Equal(t, uint32(32), filter.GetMax(), "the subscription's default window")
+	require.Equal(t, uint32(32), filter.GetMax(), "a subscription's default window")
 
 	none := ReadAllOptions{}
 	none.setDefaults()
