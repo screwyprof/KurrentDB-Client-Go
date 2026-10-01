@@ -195,14 +195,37 @@ func TestAReconnectNoticeComesBeforeACallWaitingWithIt(t *testing.T) {
 	}
 }
 
-// A notice waiting is replaced by a newer one — of the connection that failed
-// last, maybe a new one since — never the newer dropped.
-func TestANewerReconnectNoticeReplacesTheOneWaiting(t *testing.T) {
-	stale, fresh := reconnect{correlation: uuid.New()}, reconnect{correlation: uuid.New()}
-	client := &grpcClient{reconnects: make(chan reconnect, 1)}
+// Notices wait their turn, none replacing another: one about a connection
+// gone since — which the state machine ignores — never takes the place of one
+// about the connection it holds.
+func TestReconnectNoticesWaitTheirTurn(t *testing.T) {
+	current, stale := reconnect{correlation: uuid.New()}, reconnect{correlation: uuid.New()}
+	client := &grpcClient{reconnects: make(chan reconnect, reconnectsWaiting)}
 
+	client.notify(current)
 	client.notify(stale)
-	client.notify(fresh)
 
-	require.Equal(t, fresh, <-client.reconnects)
+	require.Equal(t, current, <-client.reconnects)
+	require.Equal(t, stale, <-client.reconnects)
+}
+
+// Notices of calls failing at once are all kept, up to as many as may wait:
+// none drains another's.
+func TestNoticesOfCallsFailingAtOnceAreAllKept(t *testing.T) {
+	client := &grpcClient{reconnects: make(chan reconnect, reconnectsWaiting)}
+
+	var wg sync.WaitGroup
+
+	for range reconnectsWaiting {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			client.notify(reconnect{correlation: uuid.New()})
+		}()
+	}
+
+	wg.Wait()
+	require.Len(t, client.reconnects, reconnectsWaiting)
 }

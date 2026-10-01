@@ -27,7 +27,7 @@ import (
 type grpcClient struct {
 	channel           chan msg
 	done              chan struct{}  // closed by close: every send gives up on it, the state machine stops
-	reconnects        chan reconnect // one notice waiting at most: a second adds nothing (notify)
+	reconnects        chan reconnect // notices waiting their turn (notify)
 	once              *sync.Once
 	logger            *logger
 	perRPCCredentials credentials.PerRPCCredentials
@@ -244,9 +244,7 @@ func newConnectionHandle(id uuid.UUID, serverInfo *serverInfo, connection *grpc.
 	}
 }
 
-func connectionStateMachine(
-	config Configuration, done <-chan struct{}, channel chan msg, reconnects <-chan reconnect, logger *logger,
-) {
+func connectionStateMachine(config Configuration, done <-chan struct{}, channel chan msg, reconnects <-chan reconnect, logger *logger) {
 	state := newConnectionState(config)
 
 	for {
@@ -750,19 +748,12 @@ func pickBestCandidate(response *gossipApi.ClusterInfo, nodePreference NodePrefe
 }
 
 // notify tells the state machine to reconnect, never waiting on it — busy
-// looking for a node, say, or closed — the newest notice in the one slot.
+// looking for a node, say, or closed. Notices wait their turn, none replacing
+// another: the state machine ignores one about a connection gone since.
 func (client *grpcClient) notify(msg reconnect) {
-	for range 2 { // a notice waiting is older, of a connection maybe gone since: this one replaces it
-		select {
-		case client.reconnects <- msg:
-			return
-		default:
-		}
-
-		select {
-		case <-client.reconnects:
-		default:
-		}
+	select {
+	case client.reconnects <- msg:
+	default: // as many wait as may: calls failing on one connection, saying the same
 	}
 }
 
@@ -785,3 +776,7 @@ func nextMsg(channel <-chan msg, reconnects <-chan reconnect, done <-chan struct
 		return nil, false
 	}
 }
+
+// reconnectsWaiting is how many reconnect notices may wait (notify): more at
+// once are calls failing on one connection, whose notices say the same.
+const reconnectsWaiting = 16
