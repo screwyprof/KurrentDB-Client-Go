@@ -244,16 +244,14 @@ func newConnectionHandle(id uuid.UUID, serverInfo *serverInfo, connection *grpc.
 	}
 }
 
-func connectionStateMachine(config Configuration, done <-chan struct{}, channel chan msg, reconnects <-chan reconnect, logger *logger) {
+func connectionStateMachine(
+	config Configuration, done <-chan struct{}, channel chan msg, reconnects <-chan reconnect, logger *logger,
+) {
 	state := newConnectionState(config)
 
 	for {
-		var msg msg
-
-		select {
-		case msg = <-channel:
-		case msg = <-reconnects:
-		case <-done:
+		msg, open := nextMsg(channel, reconnects, done)
+		if !open {
 			if state.connection != nil {
 				err := state.connection.Close()
 
@@ -752,10 +750,38 @@ func pickBestCandidate(response *gossipApi.ClusterInfo, nodePreference NodePrefe
 }
 
 // notify tells the state machine to reconnect, never waiting on it — busy
-// looking for a node, say, or closed: a notice already waiting says as much.
+// looking for a node, say, or closed — the newest notice in the one slot.
 func (client *grpcClient) notify(msg reconnect) {
+	for range 2 { // a notice waiting is older, of a connection maybe gone since: this one replaces it
+		select {
+		case client.reconnects <- msg:
+			return
+		default:
+		}
+
+		select {
+		case <-client.reconnects:
+		default:
+		}
+	}
+}
+
+// nextMsg is the state machine's next message — a reconnect notice first, so
+// no call after a failure gets the connection that failed — and false once
+// the client closes.
+func nextMsg(channel <-chan msg, reconnects <-chan reconnect, done <-chan struct{}) (msg, bool) {
 	select {
-	case client.reconnects <- msg:
+	case notice := <-reconnects:
+		return notice, true
 	default:
+	}
+
+	select {
+	case msg := <-channel:
+		return msg, true
+	case notice := <-reconnects:
+		return notice, true
+	case <-done:
+		return nil, false
 	}
 }
