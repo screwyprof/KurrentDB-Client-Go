@@ -309,7 +309,7 @@ func toReadAllRequest(opts *ReadAllOptions, count uint64) (*api.ReadReq, error) 
 
 	if opts.Filter != nil {
 		filter, err := toFilterOptions(&SubscriptionFilterOptions{
-			MaxSearchWindow:    opts.MaxSearchWindow,
+			MaxSearchWindow:    32, // a subscription's default
 			CheckpointInterval: 1,
 			SubscriptionFilter: opts.Filter,
 		})
