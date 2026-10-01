@@ -56,3 +56,29 @@ func TestReadStreamPassesOverRepliesOfNoEvent(t *testing.T) {
 	_, err = read.Recv()
 	require.ErrorIs(t, err, io.EOF)
 }
+
+// A read of $all carries its filter, as a subscription does — the server
+// reads $all filtered, an index too, in either direction — and none without.
+func TestReadAllRequestCarriesItsFilter(t *testing.T) {
+	opts := ReadAllOptions{
+		Direction: Backwards,
+		From:      End{},
+		Filter:    &SubscriptionFilter{Type: StreamFilterType, Prefixes: []string{"$idx-ce-account"}},
+	}
+	opts.setDefaults()
+
+	req, err := toReadAllRequest(&opts, 1)
+	require.NoError(t, err)
+
+	filter := req.Options.GetFilter()
+	require.NotNil(t, filter, "a filter")
+	require.Equal(t, []string{"$idx-ce-account"}, filter.GetStreamIdentifier().GetPrefix())
+	require.Equal(t, uint32(32), filter.GetMax(), "the subscription's default window")
+
+	none := ReadAllOptions{}
+	none.setDefaults()
+
+	req, err = toReadAllRequest(&none, 1)
+	require.NoError(t, err)
+	require.IsType(t, &api.ReadReq_Options_NoFilter{}, req.Options.GetFilterOption(), "no filter")
+}
