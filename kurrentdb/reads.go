@@ -36,35 +36,36 @@ func (stream *ReadStream) Close() {
 	})
 }
 
-// Recv awaits for the next incoming event.
+// Recv awaits for the next incoming event. Replies that carry no event — a
+// filtered read's checkpoints, the stream's positions — are passed over.
 func (stream *ReadStream) Recv() (*ResolvedEvent, error) {
-	if atomic.LoadInt32(stream.closed) != 0 {
-		return nil, io.EOF
-	}
-
-	msg, err := stream.params.inner.Recv()
-
-	if err != nil {
-		atomic.StoreInt32(stream.closed, 1)
-
-		if !errors.Is(err, io.EOF) {
-			err = stream.params.client.handleError(stream.params.handle, *stream.params.trailers, err)
+	for {
+		if atomic.LoadInt32(stream.closed) != 0 {
+			return nil, io.EOF
 		}
 
-		return nil, err
-	}
+		msg, err := stream.params.inner.Recv()
 
-	switch msg.Content.(type) {
-	case *api.ReadResp_Event:
-		resolvedEvent := getResolvedEventFromProto(msg.GetEvent())
-		return &resolvedEvent, nil
-	case *api.ReadResp_StreamNotFound_:
-		atomic.StoreInt32(stream.closed, 1)
-		streamName := string(msg.Content.(*api.ReadResp_StreamNotFound_).StreamNotFound.StreamIdentifier.StreamName)
-		return nil, &Error{code: ErrorCodeResourceNotFound, err: fmt.Errorf("stream '%s' is not found", streamName)}
-	}
+		if err != nil {
+			atomic.StoreInt32(stream.closed, 1)
 
-	panic("unreachable code")
+			if !errors.Is(err, io.EOF) {
+				err = stream.params.client.handleError(stream.params.handle, *stream.params.trailers, err)
+			}
+
+			return nil, err
+		}
+
+		switch msg.Content.(type) {
+		case *api.ReadResp_Event:
+			resolvedEvent := getResolvedEventFromProto(msg.GetEvent())
+			return &resolvedEvent, nil
+		case *api.ReadResp_StreamNotFound_:
+			atomic.StoreInt32(stream.closed, 1)
+			streamName := string(msg.Content.(*api.ReadResp_StreamNotFound_).StreamNotFound.StreamIdentifier.StreamName)
+			return nil, &Error{code: ErrorCodeResourceNotFound, err: fmt.Errorf("stream '%s' is not found", streamName)}
+		}
+	}
 }
 
 func newReadStream(params readStreamParams) *ReadStream {
