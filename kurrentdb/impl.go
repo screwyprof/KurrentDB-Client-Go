@@ -27,7 +27,8 @@ import (
 
 type grpcClient struct {
 	channel           chan msg
-	done              chan struct{} // closed by close: every send gives up on it, the state machine stops
+	done              chan struct{}  // closed by close: every send gives up on it, the state machine stops
+	reconnects        chan reconnect // one notice waiting at most: a second adds nothing (notify)
 	closeFlag         *int32
 	once              *sync.Once
 	logger            *logger
@@ -67,7 +68,8 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 					endpoint:    &endpoint,
 				}
 
-				if client.send(context.Background(), msg) {
+				if !client.isClosed() {
+					client.notify(msg)
 					client.logger.error("not leader exception, reconnecting to %v", endpoint)
 					return &Error{code: ErrorCodeNotLeader}
 				}
@@ -89,7 +91,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 
 	code := errToCode(err)
 	if code == ErrorUnavailable {
-		client.send(context.Background(), reconnect{
+		client.notify(reconnect{
 			correlation: handle.Id(),
 		})
 	}
@@ -240,7 +242,7 @@ func newConnectionHandle(id uuid.UUID, serverInfo *serverInfo, connection *grpc.
 	}
 }
 
-func connectionStateMachine(config Configuration, done <-chan struct{}, channel chan msg, logger *logger) {
+func connectionStateMachine(config Configuration, done <-chan struct{}, channel chan msg, reconnects <-chan reconnect, logger *logger) {
 	state := newConnectionState(config)
 
 	for {
@@ -248,6 +250,7 @@ func connectionStateMachine(config Configuration, done <-chan struct{}, channel 
 
 		select {
 		case msg = <-channel:
+		case msg = <-reconnects:
 		case <-done:
 			if state.connection != nil {
 				err := state.connection.Close()
@@ -744,4 +747,13 @@ func pickBestCandidate(response *gossipApi.ClusterInfo, nodePreference NodePrefe
 		}
 	}
 	return allowedMembers[0], nil
+}
+
+// notify tells the state machine to reconnect, never waiting on it — busy
+// looking for a node, say, or closed: a notice already waiting says as much.
+func (client *grpcClient) notify(msg reconnect) {
+	select {
+	case client.reconnects <- msg:
+	default:
+	}
 }

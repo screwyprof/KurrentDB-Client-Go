@@ -9,6 +9,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // downConfig is a client's configuration of a server that isn't there: a
@@ -102,4 +105,24 @@ func TestGettingAConnectionEndsWithItsContext(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+// An error's reconnect notice never waits on the state machine, busy looking
+// for a node: the failing call's error comes at once, whatever its context.
+func TestAnErrorsReconnectNoticeNeverWaits(t *testing.T) {
+	config := downConfig(t)
+	config.MaxDiscoverAttempts = 10 // a second of looking, at 100 ms a try
+
+	client := newGrpcClient(config)
+	defer client.close()
+
+	go func() { _, _ = client.getConnectionHandle(context.Background()) }() // the machine, looking
+
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	err := client.handleError(&connectionHandle{}, metadata.MD{}, status.Error(codes.Unavailable, "gone"))
+
+	require.Error(t, err)
+	require.Less(t, time.Since(start), 200*time.Millisecond)
 }
