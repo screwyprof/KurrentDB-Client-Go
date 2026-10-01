@@ -34,7 +34,7 @@ type grpcClient struct {
 	perRPCCredentials credentials.PerRPCCredentials
 }
 
-func (client *grpcClient) handleError(ctx context.Context, handle *connectionHandle, trailers metadata.MD, err error) error {
+func (client *grpcClient) handleError(handle *connectionHandle, trailers metadata.MD, err error) error {
 	if client.isClosed() {
 		return &Error{
 			code: ErrorCodeConnectionClosed,
@@ -67,7 +67,7 @@ func (client *grpcClient) handleError(ctx context.Context, handle *connectionHan
 					endpoint:    &endpoint,
 				}
 
-				if client.send(ctx, msg) {
+				if client.send(context.Background(), msg) {
 					client.logger.error("not leader exception, reconnecting to %v", endpoint)
 					return &Error{code: ErrorCodeNotLeader}
 				}
@@ -89,7 +89,7 @@ func (client *grpcClient) handleError(ctx context.Context, handle *connectionHan
 
 	code := errToCode(err)
 	if code == ErrorUnavailable {
-		client.send(ctx, reconnect{ // dropped if ctx ends first: the next call to fail sends it again
+		client.send(context.Background(), reconnect{
 			correlation: handle.Id(),
 		})
 	}
