@@ -2,6 +2,7 @@ package kurrentdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/kurrent-io/KurrentDB-Client-Go/protos/kurrentdb/protocols/v1/persistent"
 	"github.com/kurrent-io/KurrentDB-Client-Go/protos/kurrentdb/protocols/v1/shared"
@@ -52,7 +53,11 @@ func (connection *PersistentSubscription) Recv() *PersistentSubscriptionEvent {
 	if err != nil {
 		atomic.StoreInt32(connection.closed, 1)
 
-		connection.logger.error("subscription has dropped. Reason: %v", err)
+		if errors.Is(connection.client.Context().Err(), context.Canceled) {
+			connection.logger.debug("subscription has dropped. Reason: %v", err)
+		} else {
+			connection.logger.error("subscription has dropped. Reason: %v", err)
+		}
 
 		dropped := SubscriptionDropped{
 			Error: err,

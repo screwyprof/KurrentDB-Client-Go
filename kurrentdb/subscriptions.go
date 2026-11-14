@@ -2,6 +2,7 @@ package kurrentdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -63,7 +64,11 @@ func (sub *Subscription) Recv() *SubscriptionEvent {
 	for {
 		result, err := sub.inner.Recv()
 		if err != nil {
-			sub.client.grpcClient.logger.error("subscription has dropped. Reason: %v", err)
+			if errors.Is(sub.inner.Context().Err(), context.Canceled) {
+				sub.client.grpcClient.logger.debug("subscription has dropped. Reason: %v", err)
+			} else {
+				sub.client.grpcClient.logger.error("subscription has dropped. Reason: %v", err)
+			}
 
 			dropped := SubscriptionDropped{
 				Error: err,
