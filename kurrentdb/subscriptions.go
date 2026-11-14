@@ -67,14 +67,19 @@ func (sub *Subscription) Recv() *SubscriptionEvent {
 	for {
 		result, err := sub.inner.Recv()
 		if err != nil {
-			sub.client.grpcClient.logger.error("subscription has dropped. Reason: %v", err)
+			if errors.Is(sub.inner.Context().Err(), context.Canceled) {
+				// The subscriber ended it: no failure to log or react to.
+				sub.client.grpcClient.logger.debug("subscription has dropped. Reason: %v", err)
+			} else {
+				sub.client.grpcClient.logger.error("subscription has dropped. Reason: %v", err)
 
-			// Let the client react to the failure, e.g. reconnect to the leader
-			// on a not-leader error, as it does for every other call.
-			// Otherwise a requires-leader subscription made on a follower
-			// keeps failing on that follower.
-			if !errors.Is(err, io.EOF) {
-				err = sub.client.grpcClient.handleError(sub.handle, sub.inner.Trailer(), err)
+				// Let the client react to the failure, e.g. reconnect to the leader
+				// on a not-leader error, as it does for every other call.
+				// Otherwise a requires-leader subscription made on a follower
+				// keeps failing on that follower.
+				if !errors.Is(err, io.EOF) {
+					err = sub.client.grpcClient.handleError(sub.handle, sub.inner.Trailer(), err)
+				}
 			}
 
 			dropped := SubscriptionDropped{
