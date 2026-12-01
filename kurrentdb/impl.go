@@ -266,7 +266,7 @@ func connectionStateMachine(config Configuration, done <-chan struct{}, channel 
 			{
 				// Means we need to create a grpc connection.
 				if state.correlation == uuid.Nil {
-					conn, serverInfo, err := discoverNode(state.config, logger)
+					conn, serverInfo, err := discoverNode(state.config, done, logger)
 
 					if err != nil {
 						state.lastError = err
@@ -545,7 +545,7 @@ func allowedNodeState() []gossipApi.MemberInfo_VNodeState {
 	}
 }
 
-func discoverNode(conf Configuration, logger *logger) (*grpc.ClientConn, *serverInfo, error) {
+func discoverNode(conf Configuration, done <-chan struct{}, logger *logger) (*grpc.ClientConn, *serverInfo, error) {
 	var serverInfo *serverInfo = nil
 	var lastErr error
 	var candidates []string
@@ -646,7 +646,15 @@ func discoverNode(conf Configuration, logger *logger) (*grpc.ClientConn, *server
 			return connection, serverInfo, nil
 		}
 
-		time.Sleep(time.Duration(conf.DiscoveryInterval) * time.Millisecond)
+		// Close ends the wait between attempts.
+		wait := time.NewTimer(time.Duration(conf.DiscoveryInterval) * time.Millisecond)
+		select {
+		case <-wait.C:
+		case <-done:
+			wait.Stop()
+
+			return nil, nil, &Error{code: ErrorCodeConnectionClosed, err: fmt.Errorf("connection is closed")}
+		}
 	}
 
 	return nil, nil, &Error{
