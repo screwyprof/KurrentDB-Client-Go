@@ -2,7 +2,6 @@ package kurrentdb
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/kurrent-io/KurrentDB-Client-Go/protos/kurrentdb/protocols/v1/persistent"
 	"github.com/kurrent-io/KurrentDB-Client-Go/protos/kurrentdb/protocols/v1/shared"
@@ -35,6 +34,7 @@ type PersistentSubscription struct {
 	subscriptionId string
 	once           *sync.Once
 	closed         *int32
+	parent         context.Context // the context it was opened with
 	cancel         context.CancelFunc
 	logger         *logger
 }
@@ -51,9 +51,8 @@ func (connection *PersistentSubscription) Recv() *PersistentSubscriptionEvent {
 
 	result, err := connection.client.Recv()
 	if err != nil {
-		atomic.StoreInt32(connection.closed, 1)
-
-		if errors.Is(connection.client.Context().Err(), context.Canceled) {
+		// Not the stream's context: gRPC cancels it on any error, the server's included.
+		if atomic.SwapInt32(connection.closed, 1) != 0 || connection.parent.Err() != nil {
 			connection.logger.debug("subscription has dropped. Reason: %v", err)
 		} else {
 			connection.logger.error("subscription has dropped. Reason: %v", err)
@@ -161,6 +160,7 @@ func messageIdSliceToProto(messageIds ...uuid.UUID) []*shared.UUID {
 func newPersistentSubscription(
 	client persistent.PersistentSubscriptions_ReadClient,
 	subscriptionId string,
+	parent context.Context,
 	cancel context.CancelFunc,
 	logger *logger,
 ) *PersistentSubscription {
@@ -173,6 +173,7 @@ func newPersistentSubscription(
 		subscriptionId: subscriptionId,
 		once:           once,
 		closed:         closed,
+		parent:         parent,
 		cancel:         cancel,
 		logger:         logger,
 	}

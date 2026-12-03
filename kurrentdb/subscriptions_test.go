@@ -14,10 +14,12 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// stream is a read in flight: it says when a Recv waits, then fails as its context ends, or at once with err.
+// stream is a read in flight: it says when a Recv waits, then fails as its context ends, or at once with err. As
+// gRPC's own streams do, it cancels its context on any error.
 type stream struct {
 	grpc.ClientStream
 	ctx     context.Context
+	cancel  context.CancelFunc
 	waiting chan struct{}
 	err     error
 }
@@ -30,6 +32,8 @@ func (s stream) wait() error {
 	close(s.waiting)
 
 	if s.err != nil {
+		s.cancel()
+
 		return s.err
 	}
 
@@ -92,7 +96,8 @@ func assertDropLogged(t *testing.T, want LogLevel, got []LogLevel) {
 }
 
 // A subscription a Recv waits on, ended by its subscriber, logs its drop at debug: a stop is no error. A drop the
-// server made is logged at error. Either way, the drop's error is an *Error.
+// server made is logged at error, and one the server made unavailable tells the client to reconnect. Either way, the
+// drop's error is an *Error.
 func TestASubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *testing.T) {
 	for _, c := range dropCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -102,9 +107,10 @@ func TestASubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *testing.T) 
 			defer parentCancel()
 
 			ctx, cancel := context.WithCancel(parent)
-			s := stream{ctx: ctx, waiting: make(chan struct{}), err: c.err}
-			client := &Client{grpcClient: &grpcClient{logger: logged.logger()}}
-			sub := newSubscription(client, &connectionHandle{}, cancel, streamRead{s}, "id")
+			s := stream{ctx: ctx, cancel: cancel, waiting: make(chan struct{}), err: c.err}
+			reconnects := make(chan reconnect, 1)
+			client := &Client{grpcClient: &grpcClient{logger: logged.logger(), reconnects: reconnects}}
+			sub := newSubscription(client, &connectionHandle{}, parent, cancel, streamRead{s}, "id")
 
 			dropped := make(chan *SubscriptionEvent)
 			go func() { dropped <- sub.Recv() }()
@@ -120,6 +126,7 @@ func TestASubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *testing.T) 
 				assert.ErrorAs(t, event.SubscriptionDropped.Error, &kurrentErr)
 			}
 			assertDropLogged(t, c.want, logged.got)
+			assert.Equal(t, c.want == LogError, len(reconnects) == 1, "a reconnect notice")
 		})
 	}
 }
@@ -134,8 +141,8 @@ func TestAPersistentSubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *t
 			defer parentCancel()
 
 			ctx, cancel := context.WithCancel(parent)
-			s := stream{ctx: ctx, waiting: make(chan struct{}), err: c.err}
-			sub := newPersistentSubscription(persistentRead{s}, "id", cancel, logged.logger())
+			s := stream{ctx: ctx, cancel: cancel, waiting: make(chan struct{}), err: c.err}
+			sub := newPersistentSubscription(persistentRead{s}, "id", parent, cancel, logged.logger())
 
 			dropped := make(chan *PersistentSubscriptionEvent)
 			go func() { dropped <- sub.Recv() }()

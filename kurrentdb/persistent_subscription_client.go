@@ -51,7 +51,7 @@ func (client *persistentClient) ConnectToPersistentSubscription(
 			asyncConnection := newPersistentSubscription(
 				readClient,
 				readResult.GetSubscriptionConfirmation().SubscriptionId,
-				cancel, client.inner.logger)
+				parent, cancel, client.inner.logger)
 
 			return asyncConnection, nil
 		}

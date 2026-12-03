@@ -17,12 +17,20 @@ type Subscription struct {
 	handle *connectionHandle
 	id     string
 	inner  api.Streams_ReadClient
+	parent context.Context // the context it was opened with
 	cancel context.CancelFunc
 	once   *sync.Once
 	closed *int32
 }
 
-func newSubscription(client *Client, handle *connectionHandle, cancel context.CancelFunc, inner api.Streams_ReadClient, id string) *Subscription {
+func newSubscription(
+	client *Client,
+	handle *connectionHandle,
+	parent context.Context,
+	cancel context.CancelFunc,
+	inner api.Streams_ReadClient,
+	id string,
+) *Subscription {
 	once := new(sync.Once)
 	closed := new(int32)
 
@@ -35,6 +43,7 @@ func newSubscription(client *Client, handle *connectionHandle, cancel context.Ca
 		inner:  inner,
 		once:   once,
 		closed: closed,
+		parent: parent,
 		cancel: cancel,
 	}
 }
@@ -67,7 +76,8 @@ func (sub *Subscription) Recv() *SubscriptionEvent {
 	for {
 		result, err := sub.inner.Recv()
 		if err != nil {
-			if errors.Is(sub.inner.Context().Err(), context.Canceled) {
+			// Not the stream's context: gRPC cancels it on any error, the server's included.
+			if atomic.LoadInt32(sub.closed) != 0 || sub.parent.Err() != nil {
 				// The subscriber ended it: no failure to log or react to.
 				sub.client.grpcClient.logger.debug("subscription has dropped. Reason: %v", err)
 
