@@ -151,6 +151,25 @@ func TestAnErrorsReconnectNoticeNeverWaits(t *testing.T) {
 	require.Less(t, time.Since(start), 200*time.Millisecond)
 }
 
+// A client's notices wait in its queue while the state machine looks for a
+// node: none blocks its sender, none is lost.
+func TestAClientQueuesNoticesWhileLookingForANode(t *testing.T) {
+	config := downConfig(t)
+	config.MaxDiscoverAttempts = 10 // a second of looking, at 100 ms a try
+
+	client := newGrpcClient(config)
+	defer client.close()
+
+	go func() { _, _ = client.getConnectionHandle(context.Background()) }() // the machine, looking
+
+	time.Sleep(50 * time.Millisecond)
+
+	client.notify(reconnect{correlation: uuid.New()})
+	client.notify(reconnect{correlation: uuid.New()})
+
+	require.Len(t, client.reconnects, 2)
+}
+
 // Notices wait their turn, none replacing another: one about a connection
 // gone since, which the state machine ignores, never takes the place of one
 // about the connection it holds.
