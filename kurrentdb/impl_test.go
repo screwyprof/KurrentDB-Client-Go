@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
@@ -183,4 +184,52 @@ func TestNoticesOfCallsFailingAtOnceAreAllKept(t *testing.T) {
 
 	wg.Wait()
 	require.Len(t, client.reconnects, reconnectsWaiting)
+}
+
+// A call right after another's failed asks for a connection only once the
+// failure's reconnect notice is taken: never the connection that failed.
+func TestTheCallAfterAFailureNeverGetsTheConnectionThatFailed(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	server := grpc.NewServer() // no services: a server of no features, as an old one
+	go func() { _ = server.Serve(listener) }()
+	defer server.Stop()
+
+	config, err := ParseConnectionString("kurrentdb://" + listener.Addr().String() + "?tls=false")
+	require.NoError(t, err)
+
+	client := newGrpcClient(*config)
+	defer client.close()
+
+	for range 50 {
+		failing, err := client.getConnectionHandle(context.Background())
+		require.NoError(t, err)
+
+		_ = client.handleError(failing, metadata.MD{}, status.Error(codes.Unavailable, "gone"))
+
+		next, err := client.getConnectionHandle(context.Background())
+		require.NoError(t, err)
+		require.NotEqual(t, failing.Id(), next.Id(), "a connection anew")
+	}
+}
+
+// With a call's request and a failure's reconnect notice both waiting, the
+// state machine takes the notice first, every time, not one time in two: the
+// call never gets the connection that failed.
+func TestAReconnectNoticeComesBeforeACallWaitingWithIt(t *testing.T) {
+	for range 100 {
+		client := &grpcClient{
+			channel:    make(chan msg, 1),
+			reconnects: make(chan reconnect, 1),
+			done:       make(chan struct{}),
+		}
+		client.channel <- newGetConnectionMsg()
+		client.reconnects <- reconnect{correlation: uuid.New()}
+
+		got, open := client.nextMsg()
+
+		require.True(t, open)
+		require.IsType(t, reconnect{}, got)
+	}
 }

@@ -262,12 +262,8 @@ func connectionStateMachine(config Configuration, client *grpcClient) {
 	logger := client.logger
 
 	for {
-		var msg msg
-
-		select {
-		case msg = <-client.channel:
-		case msg = <-client.reconnects:
-		case <-client.done:
+		msg, open := client.nextMsg()
+		if !open {
 			if state.connection != nil {
 				err := state.connection.Close()
 
@@ -350,6 +346,26 @@ func connectionStateMachine(config Configuration, client *grpcClient) {
 				logger.info("successfully connected to leader node %s", evt.endpoint.String())
 			}
 		}
+	}
+}
+
+// nextMsg is the state machine's next message, false once the client closes.
+// A reconnect notice comes first, so no call after a failure gets the
+// connection that failed.
+func (client *grpcClient) nextMsg() (msg, bool) {
+	select {
+	case notice := <-client.reconnects:
+		return notice, true
+	default:
+	}
+
+	select {
+	case msg := <-client.channel:
+		return msg, true
+	case notice := <-client.reconnects:
+		return notice, true
+	case <-client.done:
+		return nil, false
 	}
 }
 
