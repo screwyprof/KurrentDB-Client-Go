@@ -91,6 +91,7 @@ func clientPerRPCCredentials(config Configuration) credentials.PerRPCCredentials
 func newGrpcClient(config Configuration) *grpcClient {
 	client := &grpcClient{
 		channel:           make(chan msg),
+		reconnects:        make(chan reconnect, reconnectsWaiting),
 		done:              make(chan struct{}),
 		once:              new(sync.Once),
 		logger:            &logger{callback: config.Logger},

@@ -8,8 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 )
 
 // downConfig is a client's configuration of a server that isn't there: a
@@ -124,4 +128,59 @@ func TestAskingTheServerVersionEndsWithItsContext(t *testing.T) {
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 	require.Less(t, time.Since(start), 500*time.Millisecond)
+}
+
+// An error's reconnect notice never waits on the state machine, busy looking
+// for a node: the failing call's error comes at once, whatever its context.
+func TestAnErrorsReconnectNoticeNeverWaits(t *testing.T) {
+	config := downConfig(t)
+	config.MaxDiscoverAttempts = 10 // a second of looking, at 100 ms a try
+
+	client := newGrpcClient(config)
+	defer client.close()
+
+	go func() { _, _ = client.getConnectionHandle(context.Background()) }() // the machine, looking
+
+	time.Sleep(50 * time.Millisecond)
+
+	start := time.Now()
+	err := client.handleError(&connectionHandle{}, metadata.MD{}, status.Error(codes.Unavailable, "gone"))
+
+	require.Error(t, err)
+	require.Less(t, time.Since(start), 200*time.Millisecond)
+}
+
+// Notices wait their turn, none replacing another: one about a connection
+// gone since, which the state machine ignores, never takes the place of one
+// about the connection it holds.
+func TestReconnectNoticesWaitTheirTurn(t *testing.T) {
+	current, stale := reconnect{correlation: uuid.New()}, reconnect{correlation: uuid.New()}
+	client := &grpcClient{reconnects: make(chan reconnect, reconnectsWaiting)}
+
+	client.notify(current)
+	client.notify(stale)
+
+	require.Equal(t, current, <-client.reconnects)
+	require.Equal(t, stale, <-client.reconnects)
+}
+
+// Notices of calls failing at once are all kept, up to as many as may wait:
+// none drains another's.
+func TestNoticesOfCallsFailingAtOnceAreAllKept(t *testing.T) {
+	client := &grpcClient{reconnects: make(chan reconnect, reconnectsWaiting)}
+
+	var wg sync.WaitGroup
+
+	for range reconnectsWaiting {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			client.notify(reconnect{correlation: uuid.New()})
+		}()
+	}
+
+	wg.Wait()
+	require.Len(t, client.reconnects, reconnectsWaiting)
 }

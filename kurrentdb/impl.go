@@ -26,6 +26,7 @@ import (
 
 type grpcClient struct {
 	channel           chan msg
+	reconnects        chan reconnect
 	done              chan struct{}
 	closeErr          error
 	once              *sync.Once
@@ -82,10 +83,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 					endpoint:    &endpoint,
 				}
 
-				if err := client.send(context.Background(), msg); err != nil {
-					return err
-				}
-
+				client.notify(msg)
 				client.logger.error("not leader exception, reconnecting to %v", endpoint)
 				return &Error{code: ErrorCodeNotLeader}
 			}
@@ -101,7 +99,7 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 
 	code := errToCode(err)
 	if code == ErrorUnavailable {
-		_ = client.send(context.Background(), reconnect{
+		client.notify(reconnect{
 			correlation: handle.Id(),
 		})
 	}
@@ -117,6 +115,18 @@ func (client *grpcClient) send(ctx context.Context, m msg) error {
 		return client.closedError()
 	case <-ctx.Done():
 		return contextError(ctx)
+	}
+}
+
+// notify tells the state machine to reconnect without waiting for it, which
+// may be busy looking for a node. Notices wait their turn, none replacing
+// another; the state machine ignores those about a connection gone since.
+// Past reconnectsWaiting, a notice is dropped: calls failing together on one
+// connection all say the same.
+func (client *grpcClient) notify(msg reconnect) {
+	select {
+	case client.reconnects <- msg:
+	default:
 	}
 }
 
@@ -256,6 +266,7 @@ func connectionStateMachine(config Configuration, client *grpcClient) {
 
 		select {
 		case msg = <-client.channel:
+		case msg = <-client.reconnects:
 		case <-client.done:
 			if state.connection != nil {
 				err := state.connection.Close()
@@ -341,6 +352,10 @@ func connectionStateMachine(config Configuration, client *grpcClient) {
 		}
 	}
 }
+
+// reconnectsWaiting is how many reconnect notices may wait for the state
+// machine at once.
+const reconnectsWaiting = 16
 
 type reconnect struct {
 	correlation uuid.UUID
