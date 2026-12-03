@@ -251,7 +251,7 @@ func (s *SubscriptionTestSuite) TestSubscriptionToStreamCaughtUp() {
 	const expectedEventCount = 10
 	const testTimeout = 1 * time.Minute
 
-	kurrentDbVersion, err := client.GetServerVersion()
+	kurrentDbVersion, err := client.GetServerVersion(context.Background())
 	s.NoError(err, "Error getting server version")
 
 	if kurrentDbVersion.Major < minSupportedVersion {

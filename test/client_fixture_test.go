@@ -169,7 +169,7 @@ func (f *ClientFixture) TombstoneStream(streamId string) {
 
 func (f *ClientFixture) RequireMinServerVersion(t *testing.T, major, minor, patch int, reason string) {
 	t.Helper()
-	version, err := f.client.GetServerVersion()
+	version, err := f.client.GetServerVersion(context.Background())
 	if err != nil {
 		t.Fatalf("failed to get server version: %v", err)
 	}

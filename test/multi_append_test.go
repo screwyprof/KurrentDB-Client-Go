@@ -34,7 +34,7 @@ func (s *MultiAppendTestSuite) SetupTest() {
 func (s *MultiAppendTestSuite) TestMultiStreamAppend() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major < 25 {
@@ -79,7 +79,7 @@ func (s *MultiAppendTestSuite) TestMultiStreamAppend() {
 func (s *MultiAppendTestSuite) TestMultiStreamAppendUnsupported() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major >= 25 {
@@ -108,7 +108,7 @@ func (s *MultiAppendTestSuite) TestMultiStreamAppendUnsupported() {
 func (s *MultiAppendTestSuite) TestMultiStreamAppendNonPlainJsonMetadataThrows() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major < 25 {
@@ -152,7 +152,7 @@ func (s *MultiAppendTestSuite) TestMultiStreamAppendNonPlainJsonMetadataThrows()
 func (s *MultiAppendTestSuite) TestMultiStreamAppendWithBinaryMetadataThrowsError() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major < 25 {
@@ -192,7 +192,7 @@ func (s *MultiAppendTestSuite) TestMultiStreamAppendWithBinaryMetadataThrowsErro
 func (s *MultiAppendTestSuite) TestMultiStreamAppendStreamRevisionConflict() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major < 25 {
@@ -242,7 +242,7 @@ func (s *MultiAppendTestSuite) TestMultiStreamAppendStreamRevisionConflict() {
 func (s *MultiAppendTestSuite) TestMultiStreamAppendStreamTombstoned() {
 	client := s.fixture.Client()
 
-	version, err := client.GetServerVersion()
+	version, err := client.GetServerVersion(context.Background())
 	assert.NoError(s.T(), err)
 
 	if version.Major < 25 {

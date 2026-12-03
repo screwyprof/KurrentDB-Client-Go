@@ -10,8 +10,8 @@ type ServerVersion struct {
 }
 
 // GetServerVersion Returns the version of the KurrentDB node to which the client is currently connected.
-func (client *Client) GetServerVersion() (*ServerVersion, error) {
-	handle, err := client.grpcClient.getConnectionHandle(context.Background())
+func (client *Client) GetServerVersion(ctx context.Context) (*ServerVersion, error) {
+	handle, err := client.grpcClient.getConnectionHandle(ctx)
 	if err != nil {
 		return nil, err
 	}
