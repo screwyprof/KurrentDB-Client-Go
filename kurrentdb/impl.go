@@ -107,6 +107,19 @@ func (client *grpcClient) handleError(handle *connectionHandle, trailers metadat
 	return &Error{code: code, err: err}
 }
 
+// wrapError wraps err as handleError does, but neither logs it nor reconnects.
+func (client *grpcClient) wrapError(err error) error {
+	if client.isClosed() {
+		return client.closedError()
+	}
+
+	if richErr := getDetail(err); richErr != nil {
+		return richErr
+	}
+
+	return &Error{code: errToCode(err), err: err}
+}
+
 func (client *grpcClient) send(ctx context.Context, m msg) error {
 	select {
 	case client.channel <- m:

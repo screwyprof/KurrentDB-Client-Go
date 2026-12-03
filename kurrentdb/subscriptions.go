@@ -70,6 +70,10 @@ func (sub *Subscription) Recv() *SubscriptionEvent {
 			if errors.Is(sub.inner.Context().Err(), context.Canceled) {
 				// The subscriber ended it: no failure to log or react to.
 				sub.client.grpcClient.logger.debug("subscription has dropped. Reason: %v", err)
+
+				if !errors.Is(err, io.EOF) {
+					err = sub.client.grpcClient.wrapError(err)
+				}
 			} else {
 				sub.client.grpcClient.logger.error("subscription has dropped. Reason: %v", err)
 

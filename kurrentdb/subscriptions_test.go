@@ -92,7 +92,7 @@ func assertDropLogged(t *testing.T, want LogLevel, got []LogLevel) {
 }
 
 // A subscription a Recv waits on, ended by its subscriber, logs its drop at debug: a stop is no error. A drop the
-// server made is logged at error.
+// server made is logged at error. Either way, the drop's error is an *Error.
 func TestASubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *testing.T) {
 	for _, c := range dropCases {
 		t.Run(c.name, func(t *testing.T) {
@@ -114,7 +114,11 @@ func TestASubscriptionsDropIsAnErrorOnlyIfTheSubscriberDidntEndIt(t *testing.T) 
 				c.end(sub.Close, parentCancel)
 			}
 
-			assert.NotNil(t, (<-dropped).SubscriptionDropped)
+			event := <-dropped
+			if assert.NotNil(t, event.SubscriptionDropped) {
+				var kurrentErr *Error
+				assert.ErrorAs(t, event.SubscriptionDropped.Error, &kurrentErr)
+			}
 			assertDropLogged(t, c.want, logged.got)
 		})
 	}
